@@ -21,7 +21,6 @@ function evaluateRule(profile, rule) {
     };
   }
 
-  // An "any" rule represents a condition that is always satisfied.
   if (rule.op === "any") {
     return {
       field: rule.field,
@@ -105,6 +104,99 @@ function evaluateRule(profile, rule) {
 }
 
 // --------------------------------------------------
+// SCHEME RELEVANCE SCORING
+// --------------------------------------------------
+
+function getRelevanceScore(scheme, profile) {
+  let score = 0;
+
+  const isWestBengal = profile.state === "West Bengal";
+  const isWoman = profile.gender === "woman";
+
+  const studentAge =
+    ["13to17", "18to19"].includes(profile.ageBand);
+
+  const pensionAge =
+    ["18to19", "20to24", "25to40"].includes(profile.ageBand);
+
+  switch (scheme.id) {
+    // KANYASHREE: Strong priority for matching students.
+    case "kanyashree":
+      if (profile.student === true) score += 100;
+      if (isWoman) score += 25;
+      if (isWestBengal) score += 15;
+      if (studentAge) score += 15;
+      if (profile.unmarried === true) score += 10;
+      break;
+
+    // FARMER SCHEMES
+    case "pm-kisan":
+    case "pmfby":
+    case "krishak-bandhu":
+      if (profile.farmer === true) score += 70;
+      if (isWestBengal && scheme.id === "krishak-bandhu") {
+        score += 20;
+      }
+      if (profile.landRecord === true) score += 10;
+      break;
+
+    // STREET VENDOR
+    case "pmsvanidhi":
+      if (profile.streetVendor === true) score += 80;
+      if (profile.vendorProof === true) score += 20;
+      break;
+
+    // WOMEN'S HOUSEHOLD WELFARE
+    case "pmuy":
+      if (isWoman) score += 30;
+      if (profile.poorHousehold === true) score += 30;
+      if (profile.existingLpg === false) score += 20;
+      break;
+
+    // ANNAPURNA
+    case "lakshmir-bhandar":
+      if (isWoman) score += 30;
+      if (isWestBengal) score += 20;
+      if (
+        ["25to40", "41to59", "60only"].includes(profile.ageBand)
+      ) {
+        score += 20;
+      }
+      break;
+
+    // APY: A general contributory pension scheme.
+    // It remains a possible match for eligible adults,
+    // but does not outrank a directly relevant student scheme.
+    case "apy":
+      if (pensionAge) score += 15;
+      if (profile.bankAccount === true) score += 5;
+      if (profile.incomeTaxPayer === false) score += 5;
+      break;
+
+    // JAI JOHAR
+    case "jai-johar":
+      if (isWestBengal) score += 20;
+      if (profile.stCategory === true) score += 30;
+      if (
+        ["60only", "61plus"].includes(profile.ageBand)
+      ) {
+        score += 40;
+      }
+      break;
+
+    // SWASTHYA SATHI
+    case "swasthya-sathi":
+      if (isWestBengal) score += 30;
+      break;
+
+    default:
+      break;
+  }
+
+  return score;
+}
+
+// --------------------------------------------------
 // EVALUATE ONE SCHEME
 // --------------------------------------------------
 
@@ -157,7 +249,7 @@ function evaluateAllSchemes(profile = {}) {
 // --------------------------------------------------
 
 export function findEligibleSchemes(profile = {}) {
-  const priority = {
+  const statusPriority = {
     potential: 0,
     "more-info": 1
   };
@@ -166,9 +258,21 @@ export function findEligibleSchemes(profile = {}) {
     .filter(
       (scheme) => scheme.status !== "not-eligible"
     )
-    .sort(
-      (a, b) => priority[a.status] - priority[b.status]
-    );
+    .sort((a, b) => {
+      // First: prioritise schemes relevant to the user's situation.
+      const relevanceA = getRelevanceScore(a, profile);
+      const relevanceB = getRelevanceScore(b, profile);
+
+      if (relevanceA !== relevanceB) {
+        return relevanceB - relevanceA;
+      }
+
+      // Second: prioritise confirmed matches over incomplete matches.
+      return (
+        statusPriority[a.status] -
+        statusPriority[b.status]
+      );
+    });
 }
 
 // --------------------------------------------------
@@ -212,8 +316,8 @@ const QUESTION_PRIORITY = [
   "receivesPension",
 
   // Student and social welfare schemes
-  "unmarried",
   "student",
+  "unmarried",
   "familyIncome",
   "stCategory",
 
@@ -228,8 +332,9 @@ const QUESTION_PRIORITY = [
 
 export function getMissingFields(profile = {}) {
   const candidates = evaluateAllSchemes(profile)
-    // Ignore schemes already ruled out by known answers.
-    .filter((scheme) => scheme.status !== "not-eligible");
+    .filter(
+      (scheme) => scheme.status !== "not-eligible"
+    );
 
   const fieldCounts = new Map();
 
@@ -251,12 +356,10 @@ export function getMissingFields(profile = {}) {
 
   return Array.from(fieldCounts.entries())
     .sort(([fieldA, countA], [fieldB, countB]) => {
-      // First prioritise questions useful to more schemes.
       if (countA !== countB) {
         return countB - countA;
       }
 
-      // Then use the predefined question priority.
       const priorityA = QUESTION_PRIORITY.indexOf(fieldA);
       const priorityB = QUESTION_PRIORITY.indexOf(fieldB);
 
