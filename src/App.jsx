@@ -39,6 +39,7 @@ const languages = {
     none: "No potential matches found",
     noneText: "We couldn't identify a potential match from your answers. You can review the schemes that were checked or try again with more details.",
     again: "Start again",
+    back: "← Back",
     benefit: "Benefit",
     conditions: "Condition checks",
     documents: "Documents to prepare",
@@ -136,6 +137,7 @@ const languages = {
     none: "কোনও সম্ভাব্য প্রকল্প পাওয়া যায়নি",
     noneText: "আপনার উত্তর থেকে কোনও সম্ভাব্য প্রকল্পের মিল পাওয়া যায়নি। নিচে যাচাই করা প্রকল্পগুলি দেখতে পারেন অথবা আরও তথ্য দিয়ে আবার চেষ্টা করতে পারেন।",
     again: "আবার শুরু করুন",
+    back: "← ফিরে যান",
     benefit: "সুবিধা",
     conditions: "শর্ত যাচাই",
     documents: "প্রয়োজনীয় নথি",
@@ -233,6 +235,7 @@ const languages = {
     none: "कोई संभावित योजना नहीं मिली",
     noneText: "आपके उत्तरों के आधार पर कोई संभावित योजना नहीं मिली। नीचे जाँची गई योजनाएँ देख सकते हैं या अधिक जानकारी के साथ फिर कोशिश करें।",
     again: "फिर से शुरू करें",
+    back: "← वापस जाएँ",
     benefit: "लाभ",
     conditions: "शर्तों की जाँच",
     documents: "आवश्यक दस्तावेज़",
@@ -330,6 +333,7 @@ const languages = {
     none: "कवनो संभावित योजना ना मिलल",
     noneText: "रउरा जवाब से कवनो संभावित योजना ना मिलल। नीचे जाँचल योजना देखीं या अउरी जानकारी देके फेर कोशिश करीं।",
     again: "फेर से शुरू करीं",
+    back: "← पीछे जाईं",
     benefit: "फायदा",
     conditions: "शर्त के जाँच",
     documents: "जरूरी कागज",
@@ -756,6 +760,7 @@ export default function App() {
   const [askedFields, setAskedFields] = useState([]);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState("");
+  const [history, setHistory] = useState([]);
 
   const recognitionRef = useRef(null);
   const shouldListenRef = useRef(false);
@@ -921,6 +926,37 @@ export default function App() {
   }
 
   // ------------------------------------------------
+  // BACK NAVIGATION
+  // ------------------------------------------------
+
+  // Remember the current screen before moving forward.
+  function saveStep() {
+    setHistory((previous) => [
+      ...previous,
+      { phase, profile, questionList, questionIndex, askedFields }
+    ]);
+  }
+
+  function goBack() {
+    const last = history[history.length - 1];
+
+    if (!last) return;
+
+    setPhase(last.phase);
+    setProfile(last.profile);
+    setQuestionList(last.questionList);
+    setQuestionIndex(last.questionIndex);
+    setAskedFields(last.askedFields);
+    setHistory(history.slice(0, -1));
+    setVoiceError("");
+  }
+
+  function showResults() {
+    saveStep();
+    setPhase("results");
+  }
+
+  // ------------------------------------------------
   // START SEARCH
   // ------------------------------------------------
 
@@ -931,6 +967,7 @@ export default function App() {
     }
 
     stopListening();
+    saveStep();
 
     const detected = detectProfile(text);
 
@@ -976,6 +1013,8 @@ export default function App() {
     const field = questionList[questionIndex];
 
     if (!field) return;
+
+    saveStep();
 
     const updatedProfile = {
       ...profile,
@@ -1040,6 +1079,7 @@ export default function App() {
     setQuestionList([]);
     setQuestionIndex(0);
     setAskedFields([]);
+    setHistory([]);
     setVoiceError("");
   }
 
@@ -1161,6 +1201,14 @@ export default function App() {
 
         {phase === "questions" && (
           <section className="conversation-card">
+            <button
+              className="text-button"
+              onClick={goBack}
+              type="button"
+            >
+              {t.back}
+            </button>
+
             <div className="progress-area">
               <div className="progress-heading">
                 <span>{t.question}</span>
@@ -1210,7 +1258,7 @@ export default function App() {
 
             <button
               className="text-button"
-              onClick={() => setPhase("results")}
+              onClick={showResults}
               type="button"
             >
               {t.skip}
@@ -1226,6 +1274,15 @@ export default function App() {
               <h2>{t.results}</h2>
 
               <p>{t.warning}</p>
+
+              <button
+                className="text-button"
+                onClick={goBack}
+                type="button"
+                style={{ marginRight: "20px" }}
+              >
+                {t.back}
+              </button>
 
               <button
                 className="text-button"
